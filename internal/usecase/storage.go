@@ -9,7 +9,6 @@ import (
 type MovieRepository interface {
 	GetMovies(context.Context, int, int) ([]domain.Movie, error)
 	GetLastMovie(context.Context) (domain.Movie, error)
-	ExistingIDs(context.Context) (map[int]bool, error)
 	Save(context.Context, domain.Movie) error
 }
 
@@ -69,25 +68,19 @@ func (s *Synchronizer) Sync(ctx context.Context) error {
 		}
 		return fmt.Errorf("find last movie: %w", err)
 	}
-	ids, err := s.repository.ExistingIDs(ctx)
-	if err != nil {
-		return fmt.Errorf("read existing movies: %w", err)
-	}
 	for id := int(1); id <= last.ID; id++ {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		if !ids[id] {
-			m := last
-			if id != last.ID {
-				m, err = s.provider.GetMovie(ctx, id)
-				if err != nil {
-					return fmt.Errorf("load movie %d: %w", id, err)
-				}
+		m := last
+		if id != last.ID {
+			m, err = s.provider.GetMovie(ctx, id)
+			if err != nil {
+				return fmt.Errorf("load movie %d: %w", id, err)
 			}
-			if err = s.repository.Save(ctx, m); err != nil {
-				return fmt.Errorf("save movie %d: %w", id, err)
-			}
+		}
+		if err = s.repository.Save(ctx, m); err != nil {
+			return fmt.Errorf("save movie %d: %w", id, err)
 		}
 		if id == last.ID {
 			break

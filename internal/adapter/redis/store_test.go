@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go_hw/internal/adapter/postgres"
 	"go_hw/internal/domain"
@@ -149,5 +150,45 @@ func TestRedisSearchIntegration(t *testing.T) {
 	}
 	if _, hit, err := store.Get(ctx, ""); err != nil || hit {
 		t.Fatalf("validation error was cached: %v %v", hit, err)
+	}
+}
+
+func TestIndexAndCacheWithRedisFake(t *testing.T) {
+	server := miniredis.RunT(t)
+	ctx := context.Background()
+	store, err := New(ctx, server.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Replace(ctx, map[string][]int{"solaris": {1, 1, 2}, "tarkovsky": {1, 3}}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := store.Find(ctx, []string{"solaris", "tarkovsky"})
+	if err != nil || !reflect.DeepEqual(ids, []int{1}) {
+		t.Fatalf("%v %v", ids, err)
+	}
+	if ids, err = store.Find(ctx, nil); err != nil || len(ids) != 0 {
+		t.Fatalf("%v %v", ids, err)
+	}
+	if _, hit, err := store.Get(ctx, "Solaris"); hit || err != nil {
+		t.Fatalf("%v %v", hit, err)
+	}
+	if err = store.Set(ctx, "Solaris", []domain.Movie{{ID: 1, Title: "Solaris"}}); err != nil {
+		t.Fatal(err)
+	}
+	server.FastForward(time.Minute)
+	movies, hit, err := store.Get(ctx, "Solaris")
+	if err != nil || !hit || len(movies) != 1 || movies[0].ID != 1 || server.TTL(cacheKey("Solaris")) != 59*time.Minute {
+		t.Fatalf("%v %v %v", movies, hit, err)
+	}
+	if server.TTL(indexPrefix+"solaris") != 0 {
+		t.Fatal("index expires")
+	}
+	if err = store.Replace(ctx, map[string][]int{"stalker": {3}}); err != nil {
+		t.Fatal(err)
+	}
+	if server.Exists(cacheKey("Solaris")) || server.Exists(indexPrefix+"solaris") {
+		t.Fatal("old index or cache survived")
 	}
 }

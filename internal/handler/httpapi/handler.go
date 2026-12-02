@@ -20,6 +20,9 @@ const index = `<!doctype html><html><head><meta charset="utf-8"><title>Movies AP
 
 func New(s usecase.MovieUseCase, search usecase.MovieSearch) http.Handler {
 	mux := http.NewServeMux()
+	if search != nil {
+		registerWeb(mux, search)
+	}
 	mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()

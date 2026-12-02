@@ -41,7 +41,7 @@ func TestSyncAndStoredAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repository.pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
-	cfg := repository.pool.Config()
+	cfg := repository.pool.(*pgxpool.Pool).Config()
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -80,7 +80,7 @@ func TestSyncAndStoredAPI(t *testing.T) {
 	if err = syncer.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := isolated.ExistingIDs(ctx)
+	ids, err := isolated.AllMovies(ctx)
 	if err != nil || len(ids) != 5 {
 		t.Fatalf("ids=%v err=%v", ids, err)
 	}

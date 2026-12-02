@@ -1,4 +1,4 @@
-# HW 6
+# HW 8
 
 ## Запуск
 
@@ -86,3 +86,16 @@ kubectl --context kind-go-hw scale deployment/catalog-service --replicas=3
 ```
 
 Адреса сервисов задаются в `catalog-config`, DSN и пароль в `catalog-secret`. Значения в Secret предназначены для локального запуска. Для остановки удалите ресурсы командой `kubectl --context kind-go-hw delete -f k8s/`. Команда `kind delete cluster --name go-hw` удаляет локальный кластер вместе с данными.
+
+## Веб-поиск
+
+Откройте http://localhost:8080, введите название фильма или имя режиссёра и нажмите «Найти». Результаты открываются на странице `/results`. [Видео работы поиска](docs/search-demo.webm).
+
+Миграция `002_movie_details.sql` добавляет необязательные поля `genre`, `duration_minutes`, `wikidata_id`, `poster_image_url` и `ratings`. При старте дополнительные поля обновляются и у ранее сохранённых фильмов. Записи без этих полей остаются доступны через поиск.
+
+Покрытие проверяется командой:
+
+```sh
+go test -coverpkg=./... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+```

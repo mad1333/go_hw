@@ -56,15 +56,20 @@ func (s *Client) GetMovie(ctx context.Context, id int) (domain.Movie, error) {
 		return m, &domain.Error{"upstream", "upstream response too large"}
 	}
 	var payload struct {
-		ID       int    `json:"id"`
-		Title    string `json:"title"`
-		Year     int32  `json:"year"`
-		Director string `json:"director"`
+		Genre           *string  `json:"genre,omitempty"`
+		DurationMinutes *int32   `json:"duration_minutes,omitempty"`
+		WikidataID      *string  `json:"wikidata_id,omitempty"`
+		PosterImageURL  *string  `json:"poster_image_url,omitempty"`
+		Ratings         *float64 `json:"ratings,omitempty"`
+		ID              int      `json:"id"`
+		Title           string   `json:"title"`
+		Year            int32    `json:"year"`
+		Director        string   `json:"director"`
 	}
 	if json.Unmarshal(data, &payload) != nil {
 		return m, &domain.Error{"upstream", "invalid upstream JSON"}
 	}
-	m = domain.Movie{ID: payload.ID, Title: payload.Title, Year: payload.Year, Director: payload.Director}
+	m = domain.Movie{ID: payload.ID, Title: payload.Title, Year: payload.Year, Director: payload.Director, Genre: payload.Genre, DurationMinutes: payload.DurationMinutes, WikidataID: payload.WikidataID, PosterImageURL: payload.PosterImageURL, Ratings: payload.Ratings}
 	if m.ID != id || m.Title == "" || m.Director == "" || m.Year == 0 {
 		return m, &domain.Error{"upstream", "invalid upstream movie fields"}
 	}
