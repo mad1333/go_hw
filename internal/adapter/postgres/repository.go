@@ -160,3 +160,15 @@ func waitForDatabase(ctx context.Context, ping func(context.Context) error) erro
 		}
 	}
 }
+
+func (r *Repository) WithStartupLock(ctx context.Context, prepare func() error) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(75413952)"); err != nil {
+		return err
+	}
+	return prepare()
+}

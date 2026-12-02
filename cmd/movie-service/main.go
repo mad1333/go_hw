@@ -44,17 +44,23 @@ func serve(ctx context.Context) error {
 	client := &http.Client{}
 	defer client.CloseIdleConnections()
 	provider := moviehttp.New(c.BaseURL, client, 5*time.Second)
-	if err = usecase.NewSynchronizer(provider, repository).Sync(startup); err != nil {
-		return fmt.Errorf("synchronize movies: %w", err)
-	}
 	store, err := redisstore.New(startup, c.RedisAddr)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 	search := usecase.NewSearch(repository, store, store)
-	if err = search.BuildIndex(startup); err != nil {
-		return fmt.Errorf("build search index: %w", err)
+	err = repository.WithStartupLock(startup, func() error {
+		if err := usecase.NewSynchronizer(provider, repository).Sync(startup); err != nil {
+			return fmt.Errorf("synchronize movies: %w", err)
+		}
+		if err := search.BuildIndex(startup); err != nil {
+			return fmt.Errorf("build search index: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	cancelStartup()
 	service := usecase.NewStored(repository)

@@ -56,3 +56,33 @@ TEST_DATABASE_URL="$DATABASE_URL" TEST_REDIS_ADDR="$REDIS_ADDR" go test -race -p
 ```
 
 Для интеграционных тестов используйте отдельный тестовый PostgreSQL и Redis: тесты создают временные схемы и перестраивают поисковый индекс.
+
+## Docker Compose
+
+```sh
+docker compose up --build
+docker compose down
+```
+
+API: http://localhost:8080. Задайте `MOVIE_BASE_URL` в окружении перед запуском для выбора стенда. `CATALOG_PORT` и `CATALOG_GRPC_PORT` задают опубликованные порты, по умолчанию 8080 и 9090. Compose передаёт приложению `HTTP_ADDR`, `DATABASE_URL` и `REDIS_ADDR`, используя внутренние имена сервисов для PostgreSQL и Redis. Данные PostgreSQL сохраняются в томе между запусками.
+
+## Локальный Kubernetes
+
+```sh
+kind create cluster --name go-hw
+docker build -t go-hw-catalog:local .
+kind load docker-image go-hw-catalog:local --name go-hw
+kubectl apply --context kind-go-hw -f k8s/
+kubectl --context kind-go-hw rollout status deployment/catalog-service --timeout=10m
+kubectl --context kind-go-hw get deployment catalog-service
+kubectl --context kind-go-hw port-forward service/catalog-service 8080:8080
+```
+
+При `READY 2/2` запрос в другом терминале возвращает HTTP 200 и фильм из каталога.
+
+```sh
+curl -f http://localhost:8080/last-movie
+kubectl --context kind-go-hw scale deployment/catalog-service --replicas=3
+```
+
+Адреса сервисов задаются в `catalog-config`, DSN и пароль в `catalog-secret`. Значения в Secret предназначены для локального запуска. Для остановки удалите ресурсы командой `kubectl --context kind-go-hw delete -f k8s/`. Команда `kind delete cluster --name go-hw` удаляет локальный кластер вместе с данными.
