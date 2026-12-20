@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go_hw/internal/domain"
+	"go_hw/internal/telemetry"
 	"time"
 )
 
@@ -19,6 +20,7 @@ var migration string
 var detailsMigration string
 
 type database interface {
+	Ping(context.Context) error
 	Begin(context.Context) (pgx.Tx, error)
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -28,7 +30,8 @@ type database interface {
 
 type Repository struct{ pool database }
 
-func New(ctx context.Context, dsn string) (*Repository, error) {
+func New(ctx context.Context, dsn string) (result *Repository, err error) {
+	defer telemetry.Dependency(ctx, "postgres", "connect", &err)()
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("database configuration: %w", err)
@@ -41,7 +44,8 @@ func New(ctx context.Context, dsn string) (*Repository, error) {
 }
 func (r *Repository) Close() { r.pool.Close() }
 
-func (r *Repository) Migrate(ctx context.Context) error {
+func (r *Repository) Migrate(ctx context.Context) (err error) {
+	defer telemetry.Dependency(ctx, "postgres", "migrate", &err)()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -79,18 +83,22 @@ func scan(row pgx.Row) (domain.Movie, error) {
 	}
 	return m, err
 }
-func (r *Repository) GetMovie(ctx context.Context, id int) (domain.Movie, error) {
+func (r *Repository) GetMovie(ctx context.Context, id int) (result domain.Movie, err error) {
+	defer telemetry.Dependency(ctx, "postgres", "get_movie", &err)()
 	return scan(r.pool.QueryRow(ctx, "SELECT id,title,year,director,genre,duration_minutes,wikidata_id,poster_image_url,ratings FROM movies WHERE id=$1", id))
 }
-func (r *Repository) GetLastMovie(ctx context.Context) (domain.Movie, error) {
+func (r *Repository) GetLastMovie(ctx context.Context) (result domain.Movie, err error) {
+	defer telemetry.Dependency(ctx, "postgres", "get_last_movie", &err)()
 	return scan(r.pool.QueryRow(ctx, "SELECT id,title,year,director,genre,duration_minutes,wikidata_id,poster_image_url,ratings FROM movies ORDER BY id DESC LIMIT 1"))
 }
-func (r *Repository) Save(ctx context.Context, m domain.Movie) error {
-	_, err := r.pool.Exec(ctx, "INSERT INTO movies(id,title,year,director,genre,duration_minutes,wikidata_id,poster_image_url,ratings) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO UPDATE SET genre=EXCLUDED.genre,duration_minutes=EXCLUDED.duration_minutes,wikidata_id=EXCLUDED.wikidata_id,poster_image_url=EXCLUDED.poster_image_url,ratings=EXCLUDED.ratings", m.ID, m.Title, m.Year, m.Director, m.Genre, m.DurationMinutes, m.WikidataID, m.PosterImageURL, m.Ratings)
+func (r *Repository) Save(ctx context.Context, m domain.Movie) (err error) {
+	defer telemetry.Dependency(ctx, "postgres", "save", &err)()
+	_, err = r.pool.Exec(ctx, "INSERT INTO movies(id,title,year,director,genre,duration_minutes,wikidata_id,poster_image_url,ratings) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO UPDATE SET genre=EXCLUDED.genre,duration_minutes=EXCLUDED.duration_minutes,wikidata_id=EXCLUDED.wikidata_id,poster_image_url=EXCLUDED.poster_image_url,ratings=EXCLUDED.ratings", m.ID, m.Title, m.Year, m.Director, m.Genre, m.DurationMinutes, m.WikidataID, m.PosterImageURL, m.Ratings)
 	return err
 }
 
-func (r *Repository) GetMovies(ctx context.Context, from, to int) ([]domain.Movie, error) {
+func (r *Repository) GetMovies(ctx context.Context, from, to int) (result []domain.Movie, err error) {
+	defer telemetry.Dependency(ctx, "postgres", "range", &err)()
 	rows, err := r.pool.Query(ctx, "SELECT id,title,year,director,genre,duration_minutes,wikidata_id,poster_image_url,ratings FROM movies WHERE id BETWEEN $1 AND $2 ORDER BY id", from, to)
 	if err != nil {
 		return nil, err
@@ -98,14 +106,16 @@ func (r *Repository) GetMovies(ctx context.Context, from, to int) ([]domain.Movi
 	return collectMovies(rows)
 }
 
-func (r *Repository) AllMovies(ctx context.Context) ([]domain.Movie, error) {
+func (r *Repository) AllMovies(ctx context.Context) (result []domain.Movie, err error) {
+	defer telemetry.Dependency(ctx, "postgres", "all_movies", &err)()
 	rows, err := r.pool.Query(ctx, "SELECT id,title,year,director,genre,duration_minutes,wikidata_id,poster_image_url,ratings FROM movies ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	return collectMovies(rows)
 }
-func (r *Repository) MoviesByIDs(ctx context.Context, ids []int) ([]domain.Movie, error) {
+func (r *Repository) MoviesByIDs(ctx context.Context, ids []int) (result []domain.Movie, err error) {
+	defer telemetry.Dependency(ctx, "postgres", "by_ids", &err)()
 	values := make([]int64, len(ids))
 	for i, id := range ids {
 		values[i] = int64(id)
@@ -149,7 +159,8 @@ func waitForDatabase(ctx context.Context, ping func(context.Context) error) erro
 	}
 }
 
-func (r *Repository) WithStartupLock(ctx context.Context, prepare func() error) error {
+func (r *Repository) WithStartupLock(ctx context.Context, prepare func() error) (err error) {
+	defer telemetry.Dependency(ctx, "postgres", "startup_lock", &err)()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -160,3 +171,5 @@ func (r *Repository) WithStartupLock(ctx context.Context, prepare func() error) 
 	}
 	return prepare()
 }
+
+func (r *Repository) Ping(ctx context.Context) error { return r.pool.Ping(ctx) }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go_hw/internal/domain"
+	"go_hw/internal/telemetry"
 	"io"
 	"net/http"
 	"time"
@@ -19,7 +20,8 @@ type Client struct {
 func New(baseURL string, client *http.Client, timeout time.Duration) *Client {
 	return &Client{baseURL, client, timeout}
 }
-func (s *Client) GetMovie(ctx context.Context, id int) (domain.Movie, error) {
+func (s *Client) GetMovie(ctx context.Context, id int) (result domain.Movie, err error) {
+	defer telemetry.Dependency(ctx, "movie_stand", "get_movie", &err)()
 	var m domain.Movie
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()

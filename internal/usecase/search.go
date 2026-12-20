@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"go_hw/internal/domain"
+	"go_hw/internal/telemetry"
 	"strings"
 	"unicode"
 )
@@ -52,10 +53,15 @@ func (s *SearchService) BuildIndex(ctx context.Context) error {
 			}
 		}
 	}
-	return s.index.Replace(ctx, index)
+	if err := s.index.Replace(ctx, index); err != nil {
+		return err
+	}
+	telemetry.Catalog(movies)
+	return nil
 }
-func (s *SearchService) Search(ctx context.Context, query string) ([]domain.Movie, error) {
+func (s *SearchService) Search(ctx context.Context, query string) (result []domain.Movie, searchErr error) {
 	query = strings.TrimSpace(query)
+	defer func() { telemetry.Search(ctx, query, result, searchErr) }()
 	if query == "" {
 		return nil, &domain.Error{Code: "invalid_argument", Message: "q must not be empty"}
 	}

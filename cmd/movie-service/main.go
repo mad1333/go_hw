@@ -11,10 +11,11 @@ import (
 	"go_hw/internal/config"
 	"go_hw/internal/handler/grpcapi"
 	"go_hw/internal/handler/httpapi"
+	"go_hw/internal/telemetry"
 	"go_hw/internal/usecase"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -75,14 +76,31 @@ func serve(ctx context.Context) error {
 	}
 	defer grpcListener.Close()
 
-	httpServer := &http.Server{Handler: httpapi.New(service, search), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
-	grpcServer := grpc.NewServer()
+	httpServer := &http.Server{Handler: telemetry.HTTP(httpapi.New(service, search)), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(telemetry.GRPC), grpc.StreamInterceptor(telemetry.GRPCStream))
 	pb.RegisterMovieServiceServer(grpcServer, grpcapi.New(service))
 	reflection.Register(grpcServer)
+	probes, stopProbes := context.WithCancel(ctx)
+	probeDone := make(chan struct{})
+	defer func() { stopProbes(); <-probeDone }()
+	go func() {
+		defer close(probeDone)
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for probes.Err() == nil {
+			telemetry.CheckDependency(probes, "postgres", repository.Ping)
+			telemetry.CheckDependency(probes, "redis", store.Ping)
+			select {
+			case <-probes.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	errs := make(chan error, 2)
 	go func() { errs <- httpServer.Serve(httpListener) }()
 	go func() { errs <- grpcServer.Serve(grpcListener) }()
-	log.Printf("HTTP %s; gRPC %s", httpListener.Addr(), grpcListener.Addr())
+	slog.Info("catalog listening", "http", httpListener.Addr().String(), "grpc", grpcListener.Addr().String())
 	select {
 	case <-ctx.Done():
 	case err = <-errs:
@@ -105,11 +123,12 @@ func serve(ctx context.Context) error {
 	return err
 }
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := serve(ctx)
 	stop()
 	if err != nil {
-		log.Print(err)
+		slog.Error("catalog stopped", "error", err)
 		os.Exit(1)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	redisclient "github.com/redis/go-redis/v9"
 	"go_hw/internal/domain"
+	"go_hw/internal/telemetry"
 	"strconv"
 	"time"
 )
@@ -18,7 +19,8 @@ const cacheTTL = time.Hour
 
 type Store struct{ client *redisclient.Client }
 
-func New(ctx context.Context, addr string) (*Store, error) {
+func New(ctx context.Context, addr string) (result *Store, err error) {
+	defer telemetry.Dependency(ctx, "redis", "connect", &err)()
 	client := redisclient.NewClient(&redisclient.Options{Addr: addr, ContextTimeoutEnabled: true, DialTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second})
 	if err := client.Ping(ctx).Err(); err != nil {
 		client.Close()
@@ -27,7 +29,8 @@ func New(ctx context.Context, addr string) (*Store, error) {
 	return &Store{client: client}, nil
 }
 func (s *Store) Close() error { return s.client.Close() }
-func (s *Store) Replace(ctx context.Context, index map[string][]int) error {
+func (s *Store) Replace(ctx context.Context, index map[string][]int) (err error) {
+	defer telemetry.Dependency(ctx, "redis", "replace_index", &err)()
 	keys := []string{}
 	for _, prefix := range []string{indexPrefix, cachePrefix} {
 		var cursor uint64
@@ -43,7 +46,7 @@ func (s *Store) Replace(ctx context.Context, index map[string][]int) error {
 			}
 		}
 	}
-	_, err := s.client.TxPipelined(ctx, func(pipe redisclient.Pipeliner) error {
+	_, err = s.client.TxPipelined(ctx, func(pipe redisclient.Pipeliner) error {
 		for start := 0; start < len(keys); start += 1000 {
 			end := start + 1000
 			if end > len(keys) {
@@ -64,7 +67,8 @@ func (s *Store) Replace(ctx context.Context, index map[string][]int) error {
 	})
 	return err
 }
-func (s *Store) Find(ctx context.Context, words []string) ([]int, error) {
+func (s *Store) Find(ctx context.Context, words []string) (result []int, err error) {
+	defer telemetry.Dependency(ctx, "redis", "find", &err)()
 	if len(words) == 0 {
 		return []int{}, nil
 	}
@@ -89,7 +93,8 @@ func (s *Store) Find(ctx context.Context, words []string) ([]int, error) {
 func cacheKey(query string) string {
 	return fmt.Sprintf("%s%x", cachePrefix, sha256.Sum256([]byte(query)))
 }
-func (s *Store) Get(ctx context.Context, query string) ([]domain.Movie, bool, error) {
+func (s *Store) Get(ctx context.Context, query string) (result []domain.Movie, found bool, err error) {
+	defer telemetry.Dependency(ctx, "redis", "cache_get", &err)()
 	data, err := s.client.Get(ctx, cacheKey(query)).Bytes()
 	if errors.Is(err, redisclient.Nil) {
 		return nil, false, nil
@@ -106,10 +111,13 @@ func (s *Store) Get(ctx context.Context, query string) ([]domain.Movie, bool, er
 	}
 	return movies, true, nil
 }
-func (s *Store) Set(ctx context.Context, query string, movies []domain.Movie) error {
+func (s *Store) Set(ctx context.Context, query string, movies []domain.Movie) (err error) {
+	defer telemetry.Dependency(ctx, "redis", "cache_set", &err)()
 	data, err := json.Marshal(movies)
 	if err != nil {
 		return err
 	}
 	return s.client.Set(ctx, cacheKey(query), data, cacheTTL).Err()
 }
+
+func (s *Store) Ping(ctx context.Context) error { return s.client.Ping(ctx).Err() }

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	swaggerfiles "github.com/swaggo/files/v2"
 	"go_hw/internal/domain"
 	"go_hw/internal/usecase"
@@ -20,6 +21,7 @@ const index = `<!doctype html><html><head><meta charset="utf-8"><title>Movies AP
 
 func New(s usecase.MovieUseCase, search usecase.MovieSearch) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", promhttp.Handler())
 	if search != nil {
 		registerWeb(mux, search)
 	}

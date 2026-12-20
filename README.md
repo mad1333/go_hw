@@ -1,4 +1,4 @@
-# HW 8
+# HW 9
 
 ## Запуск
 
@@ -99,3 +99,31 @@ kubectl --context kind-go-hw scale deployment/catalog-service --replicas=3
 go test -coverpkg=./... -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
 ```
+
+## Мониторинг
+
+Стек ДЗ 9 запускается той же командой `docker compose up --build`.
+
+| Сервис | Адрес по умолчанию |
+| --- | --- |
+| Метрики каталога | http://localhost:8080/metrics |
+| Prometheus | http://localhost:9091 |
+| Grafana | http://localhost:3000 |
+
+Для локальной Grafana используется вход `admin` / `admin`. Порты можно переопределить через `PROMETHEUS_PORT` и `GRAFANA_PORT`. В папке **Catalog** автоматически появляются шесть дашбордов, а в **Explore** доступны Prometheus и Loki.
+
+Пример запроса с собственным идентификатором:
+
+```sh
+curl -i -H 'X-Request-ID: search-demo' 'http://localhost:8080/search?q=Solaris'
+curl 'http://localhost:8080/search?q=missing'
+curl 'http://localhost:8080/load-movies?from=1&to=2'
+```
+
+Каталог возвращает `X-Request-ID` в HTTP-ответе и `x-request-id` в метаданных gRPC. Если идентификатор отсутствует, каталог генерирует его. В Explore выберите Loki и выполните:
+
+```logql
+{service="catalog-service"} | json | request_id="search-demo"
+```
+
+Alloy читает stdout контейнера каталога через Docker socket. Loki индексирует метки сервиса и Compose-проекта. Текст поиска, идентификатор запроса и название фильма доступны в JSON-логах. Prometheus собирает метрики каждые пять секунд. Для графиков частоты запросов и задержки нужно дождаться нескольких сборов.

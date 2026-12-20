@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"go_hw/internal/domain"
+	"go_hw/internal/telemetry"
+	"time"
 )
 
 type MovieRepository interface {
@@ -60,12 +62,17 @@ type Synchronizer struct {
 func NewSynchronizer(provider MovieProvider, repository MovieRepository) *Synchronizer {
 	return &Synchronizer{provider: provider, repository: repository}
 }
-func (s *Synchronizer) Sync(ctx context.Context) error {
+func (s *Synchronizer) Sync(ctx context.Context) (syncErr error) {
+	start := time.Now()
+	saved := 0
+	defer func() { telemetry.SyncFinished(ctx, start, saved, syncErr) }()
+
 	last, err := New(s.provider).GetLastMovie(ctx)
 	if err != nil {
 		if domain.Code(err) == "not_found" {
 			return nil
 		}
+		telemetry.MovieLoad(ctx, domain.Movie{}, err)
 		return fmt.Errorf("find last movie: %w", err)
 	}
 	for id := int(1); id <= last.ID; id++ {
@@ -76,12 +83,16 @@ func (s *Synchronizer) Sync(ctx context.Context) error {
 		if id != last.ID {
 			m, err = s.provider.GetMovie(ctx, id)
 			if err != nil {
+				telemetry.MovieLoad(ctx, domain.Movie{ID: id}, err)
 				return fmt.Errorf("load movie %d: %w", id, err)
 			}
 		}
-		if err = s.repository.Save(ctx, m); err != nil {
+		err = s.repository.Save(ctx, m)
+		telemetry.MovieLoad(ctx, m, err)
+		if err != nil {
 			return fmt.Errorf("save movie %d: %w", id, err)
 		}
+		saved++
 		if id == last.ID {
 			break
 		}
